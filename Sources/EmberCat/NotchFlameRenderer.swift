@@ -17,7 +17,8 @@ struct NotchFlameGeometry {
     // The two animated generators need room beside the energy bar.
     // Flame and Matrix keep their original narrow rim padding.
     var padding: CGFloat {
-        effect == .lightning
+        if effect == .pendulum { return max(5, (166-notchWidth)/2) }
+        return effect == .lightning
             ? ceil(notchWidth * 0.09 + CGFloat(NotchLightningMotion.hamsterSize(notchWidth: notchWidth,
                     scale: lightningConfiguration.hamsterScale)) + CGFloat(lightningConfiguration.hamsterGap) + 7
                 + CGFloat(lightningConfiguration.levitation * 0.5 + lightningConfiguration.jitter * 0.6))
@@ -32,6 +33,7 @@ struct NotchFlameGeometry {
         case .flame: Self.maximumFlameDepth
         case .matrix: Self.maximumMatrixDepth
         case .lightning: CGFloat(NotchLightningMotion.maximumDepth(configuration: lightningConfiguration))
+        case .pendulum: 112
         }
     }
 
@@ -67,6 +69,13 @@ private struct LightningUniforms {
     var hamsterAtlas: SIMD4<Float>
 }
 
+private struct PendulumUniforms {
+    var joints: SIMD4<Float>
+    var anchor: SIMD4<Float>
+    var firstColor: SIMD4<Float>
+    var secondColor: SIMD4<Float>
+}
+
 /// The live overlay, native previews and exports share the same GPU composition.
 @MainActor
 final class NotchFlameRenderer {
@@ -74,6 +83,7 @@ final class NotchFlameRenderer {
     private let queue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
     private let lightningPipeline: MTLRenderPipelineState
+    private let pendulumPipeline: MTLRenderPipelineState
     private let matrixPipeline: MTLRenderPipelineState
     private let matrixPulsePipeline: MTLRenderPipelineState
     private let matrixMatterPipeline: MTLRenderPipelineState
@@ -128,7 +138,8 @@ final class NotchFlameRenderer {
         }
         self.matrixMatter = matrixMatter
         let library = try device.makeLibrary(
-            source: NotchFlameShader.source + NotchMatrixShader.source + NotchLightningShader.source, options: nil)
+            source: NotchFlameShader.source + NotchMatrixShader.source + NotchLightningShader.source
+                + NotchPendulumShader.source, options: nil)
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.vertexFunction = library.makeFunction(name: "flameVertex")
         descriptor.fragmentFunction = library.makeFunction(name: "flameFragment")
@@ -136,6 +147,8 @@ final class NotchFlameRenderer {
         pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
         descriptor.fragmentFunction = library.makeFunction(name: "lightningFragment")
         lightningPipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+        descriptor.fragmentFunction = library.makeFunction(name: "pendulumFragment")
+        pendulumPipeline = try device.makeRenderPipelineState(descriptor: descriptor)
         descriptor.fragmentFunction = library.makeFunction(name: "matrixFragment")
         descriptor.colorAttachments[0].isBlendingEnabled = true
         descriptor.colorAttachments[0].sourceRGBBlendFactor = .one
@@ -170,6 +183,8 @@ final class NotchFlameRenderer {
               matrixHover: Double = 0, matrixBreathingTime: Double? = nil,
               lightningMotionTime: Double? = nil,
               hamsterAnimationTime: Double? = nil,
+              pendulumFrame: NotchPendulumFrame? = nil,
+              pendulumConfiguration: NotchPendulumConfiguration = .standard,
               reduceMotion: Bool = false, drawable: CAMetalDrawable? = nil,
               wait: Bool = false, matrixPass: MatrixFlowPass = .composed) throws {
         if geometry.effect == .lightning, lightningMaterial == nil {
@@ -213,6 +228,7 @@ final class NotchFlameRenderer {
         case .flame: encoder.setRenderPipelineState(pipeline)
         case .matrix: encoder.setRenderPipelineState(matrixPipeline)
         case .lightning: encoder.setRenderPipelineState(lightningPipeline)
+        case .pendulum: encoder.setRenderPipelineState(pendulumPipeline)
         }
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<FlameUniforms>.stride, index: 0)
         if geometry.effect == .matrix {
@@ -231,6 +247,20 @@ final class NotchFlameRenderer {
         encoder.setFragmentTexture(noise, index: 0)
         encoder.setFragmentTexture(glyphs, index: 1)
         encoder.setFragmentTexture(matrixMatter,index:2)
+        if geometry.effect == .pendulum {
+            let frame = pendulumFrame ?? NotchPendulumMotion.preview(at: time, heat: Double(heat), reduceMotion: reduceMotion)
+            var pendulum = PendulumUniforms(joints: frame.joints,
+                anchor: SIMD4(Float(geometry.notch.midX), Float(geometry.notchHeight+36),
+                    Float(frame.trail.count), 0),
+                firstColor: SIMD4(pendulumConfiguration.firstRGB, 1),
+                secondColor: SIMD4(pendulumConfiguration.secondRGB, 1))
+            encoder.setFragmentBytes(&pendulum, length: MemoryLayout<PendulumUniforms>.stride, index: 1)
+            let trail = frame.trail.isEmpty ? [frame.joints] : frame.trail
+            trail.withUnsafeBufferPointer { buffer in
+                encoder.setFragmentBytes(buffer.baseAddress!,
+                    length: buffer.count*MemoryLayout<SIMD4<Float>>.stride, index: 2)
+            }
+        }
         if geometry.effect == .lightning {
             let configuration = geometry.lightningConfiguration
             let manifest = lightningMaterial!.hamsterManifest
@@ -344,6 +374,8 @@ final class NotchFlameRenderer {
                lightningConfiguration: NotchLightningConfiguration? = nil,
                lightningMotionTime: Double? = nil,
                hamsterAnimationTime: Double? = nil,
+               pendulumFrame: NotchPendulumFrame? = nil,
+               pendulumConfiguration: NotchPendulumConfiguration = .standard,
                visibility: Float = 1,
                reduceMotion: Bool = false, matrixPass: MatrixFlowPass = .composed) throws -> CGImage {
         var geometry = geometry
@@ -367,6 +399,8 @@ final class NotchFlameRenderer {
             matrixHover:matrixHover, matrixBreathingTime:matrixBreathingTime,
             lightningMotionTime: lightningMotionTime,
             hamsterAnimationTime: hamsterAnimationTime,
+            pendulumFrame: pendulumFrame,
+            pendulumConfiguration: pendulumConfiguration,
             reduceMotion: reduceMotion, wait: true, matrixPass: matrixPass)
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         pixels.withUnsafeMutableBytes {
@@ -426,13 +460,16 @@ final class NotchFlameRenderer {
 
 @MainActor
 final class NotchFlameMetalView: MTKView, MTKViewDelegate {
-    var geometry: NotchFlameGeometry
+    var geometry: NotchFlameGeometry {
+        didSet { if oldValue.effect != geometry.effect { pendulumMotion = NotchPendulumMotion() } }
+    }
     var drawsAnchor = false
     var onFadeOut: (() -> Void)?
     var onRenderFailure: (() -> Void)?
     private let renderer: NotchFlameRenderer
     private var animation = NotchFlameAnimation()
     private var holeInteraction = MatrixHoleInteraction()
+    private(set) var pendulumMotion = NotchPendulumMotion()
     private(set) var lightningElapsed: Double = 0
     private(set) var hamsterElapsed: Double = 0
     private(set) var lightningVisibility: Double = 1
@@ -456,6 +493,7 @@ final class NotchFlameMetalView: MTKView, MTKViewDelegate {
     private(set) var flameAppearance: NotchFlameAppearance = .standard
     private(set) var matrixConfiguration: NotchMatrixConfiguration = .standard
     private(set) var lightningConfiguration: NotchLightningConfiguration = .standard
+    private(set) var pendulumConfiguration: NotchPendulumConfiguration = .standard
     // The live overlay inherits macOS appearance. Only fixed preview backgrounds override it.
     var matrixColorSchemeOverride: NotchMatrixColorScheme? {
         didSet {
@@ -578,6 +616,13 @@ final class NotchFlameMetalView: MTKView, MTKViewDelegate {
         if !isRendering, !animation.isHidden { draw() }
     }
 
+    func setPendulumConfiguration(_ configuration: NotchPendulumConfiguration) {
+        guard configuration != pendulumConfiguration, configuration.validationError == nil else { return }
+        pendulumConfiguration = configuration
+        // Palette editing preserves all angles, momentum and existing trail positions.
+        if !isRendering, !animation.isHidden { draw() }
+    }
+
     private func resumeIfNeeded() {
         let reduced = reduceMotion()
         updateReducedPointerTracking()
@@ -678,7 +723,7 @@ final class NotchFlameMetalView: MTKView, MTKViewDelegate {
                 case .lightning:
                     let target = self.lightningContainsPointer(at:self.mouseLocation()) ? 0.0 : 1.0
                     if target != self.lightningVisibility { self.draw() }
-                case .flame: self.stopReducedPointerTracking()
+                case .flame, .pendulum: self.stopReducedPointerTracking()
                 }
             }
         }
@@ -693,6 +738,7 @@ final class NotchFlameMetalView: MTKView, MTKViewDelegate {
         lightningVisibility = 1
         lightningElapsed = 0
         hamsterElapsed = 0
+        pendulumMotion = NotchPendulumMotion()
         animation.reset()
         if let accessibilityObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(accessibilityObserver)
@@ -711,8 +757,12 @@ final class NotchFlameMetalView: MTKView, MTKViewDelegate {
         case .flame: flow = flameAppearance.flow
         case .matrix: flow = MatrixCodeFlow.motionMultiplier(heat: animation.heat)
         case .lightning: flow = lightningConfiguration.flow
+        case .pendulum: flow = 1
         }
         animation.advance(by: delta, reduceMotion: reduced, flow: flow)
+        if effect == .pendulum {
+            pendulumMotion.advance(by: delta, heat: animation.heat, reduceMotion: reduced)
+        }
         if effect == .matrix {
             holeInteraction.advance(by:delta,hovered:matrixContainsPointer(at:mouseLocation()),
                 reduceMotion:reduced,motionScale:animation.motionScale)
@@ -754,6 +804,8 @@ final class NotchFlameMetalView: MTKView, MTKViewDelegate {
                 matrixHover:holeInteraction.hover,matrixBreathingTime:holeInteraction.elapsed,
                 lightningMotionTime: lightningElapsed,
                 hamsterAnimationTime: hamsterElapsed,
+                pendulumFrame: effect == .pendulum ? pendulumMotion.frame(heat: animation.heat, reduceMotion: reduced) : nil,
+                pendulumConfiguration: pendulumConfiguration,
                 reduceMotion: reduced, drawable: drawable)
             renderedFrameCount &+= 1
         } catch {

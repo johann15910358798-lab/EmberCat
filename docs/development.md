@@ -33,6 +33,7 @@ open dist/EmberCat.app
 | Matrix 渲染与鼠标交互 | `bash scripts/check-matrix.sh --native` |
 | 设置编辑、保存和窗口重开 | `./scripts/check-flame-preview.sh` |
 | 仓鼠发电机、参数和悬停恢复 | `./scripts/check-lightning.sh --native` |
+| 双摆物理、速度响应与原生生命周期 | `./scripts/check-pendulum.sh` |
 
 需要留存仓鼠发电机和设置回归报告时，可使用：
 
@@ -56,16 +57,18 @@ dist/EmberCat.app/Contents/MacOS/EmberCat --preview-motion
 dist/EmberCat.app/Contents/MacOS/EmberCat --preview-flame
 dist/EmberCat.app/Contents/MacOS/EmberCat --preview-matrix
 dist/EmberCat.app/Contents/MacOS/EmberCat --preview-lightning
+dist/EmberCat.app/Contents/MacOS/EmberCat --preview-pendulum
 ```
 
 这些窗口使用模拟速度。普通特效设置窗口在「保存并应用」后会写入应用配置；需要隔离参数试验时，使用独立草稿：
 
 ```sh
 ./scripts/check-lightning.sh --interactive
+./scripts/check-pendulum.sh --interactive
 bash scripts/export-matrix-draft.sh --interactive --configuration 1.75 1.8 2 0
 ```
 
-独立草稿分别使用 `EmberCat.LightningInteractiveDraft` 和 `EmberCat.MatrixInteractiveDraft` 设置域，不更改已安装应用的参数。
+独立草稿分别使用 `EmberCat.LightningInteractiveDraft`、`EmberCat.PendulumInteractiveDraft` 和 `EmberCat.MatrixInteractiveDraft` 设置域，不更改已安装应用的参数。
 
 通过实际生产渲染器导出素材：
 
@@ -73,6 +76,7 @@ bash scripts/export-matrix-draft.sh --interactive --configuration 1.75 1.8 2 0
 dist/EmberCat.app/Contents/MacOS/EmberCat --export-cat-preview /tmp/embercat-cat-preview
 dist/EmberCat.app/Contents/MacOS/EmberCat --export-motion-preview /tmp/embercat-motion-preview
 dist/EmberCat.app/Contents/MacOS/EmberCat --export-flame-preview /tmp/embercat-flame-preview
+dist/EmberCat.app/Contents/MacOS/EmberCat --export-pendulum-preview /tmp/embercat-pendulum-preview
 dist/EmberCat.app/Contents/MacOS/EmberCat --export-matrix-preview /tmp/embercat-matrix-preview
 dist/EmberCat.app/Contents/MacOS/EmberCat --export-lightning-preview /tmp/embercat-lightning-preview
 ```

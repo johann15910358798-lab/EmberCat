@@ -81,6 +81,7 @@ final class NotchFlameController {
         flameView.setAppearance(settings.appearance)
         flameView.setMatrixConfiguration(settings.matrixConfiguration)
         flameView.setLightningConfiguration(settings.lightningConfiguration)
+        flameView.setPendulumConfiguration(settings.pendulumConfiguration)
         flameView.setSpeed(lastSpeed)
         if shouldShow && !panel.isVisible { panel.orderFrontRegardless() }
     }
@@ -125,6 +126,7 @@ final class NotchFlameController {
         flameView?.setAppearance(settings.appearance)
         flameView?.setMatrixConfiguration(settings.matrixConfiguration)
         flameView?.setLightningConfiguration(settings.lightningConfiguration)
+        flameView?.setPendulumConfiguration(settings.pendulumConfiguration)
         flameView?.drawsAnchor = profile.notchFrame == nil
         panel?.setFrame(profile.panelFrame(for: settings.effect,
             lightningConfiguration: settings.lightningConfiguration), display: true)

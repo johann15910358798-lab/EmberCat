@@ -110,6 +110,9 @@ final class NotchFlamePreviewController: NSWindowController, NSWindowDelegate {
     private var lightningControls: NotchLightningControls?
     private var contentStack: NSStackView?
     private var lightningDraft: NotchLightningConfiguration
+    private var pendulumControls: NotchPendulumControls?
+    private var pendulumDraft: NotchPendulumConfiguration
+    private var pendulumDraftValid = true
     private var previewPalette: NotchFlamePalette?
     private(set) var selectedEffect: NotchEffectStyle
     private let titleLabel = NSTextField(labelWithString: "")
@@ -124,6 +127,7 @@ final class NotchFlamePreviewController: NSWindowController, NSWindowDelegate {
         self.isIsolatedDraft = isIsolatedDraft
         matrixDraft = settings.matrixConfiguration
         lightningDraft = settings.lightningConfiguration
+        pendulumDraft = settings.pendulumConfiguration
         selectedEffect = effect ?? settings.effect
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 920, height: 730),
             styleMask: [.titled,.closable,.miniaturizable], backing: .buffered, defer: false)
@@ -162,6 +166,8 @@ final class NotchFlamePreviewController: NSWindowController, NSWindowDelegate {
             previewMatrixConfiguration(settings.matrixConfiguration)
             lightningControls?.reload(settings.lightningConfiguration)
             previewLightningConfiguration(settings.lightningConfiguration)
+            pendulumControls?.reload(settings.pendulumConfiguration)
+            previewPendulumConfiguration(settings.pendulumConfiguration)
         }
         updateEffectControls()
         changeSpeed()
@@ -171,14 +177,17 @@ final class NotchFlamePreviewController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         for scene in scenes { scene.flame.stop() }
-        paletteEditor?.deactivateColors()
+        deactivateColorWells()
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
         screenObserver = nil
         if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
         settingsObserver = nil
     }
 
-    func deactivateColorWells() { paletteEditor?.deactivateColors() }
+    func deactivateColorWells() {
+        paletteEditor?.deactivateColors()
+        pendulumControls?.deactivateColors()
+    }
 
     private var geometry: NotchFlameGeometry {
         NotchDisplayProfile.current()?.geometry(for: selectedEffect, lightningConfiguration: lightningDraft)
@@ -231,6 +240,9 @@ final class NotchFlamePreviewController: NSWindowController, NSWindowDelegate {
         let lightning = NotchLightningControls(configuration: lightningDraft)
         lightningControls = lightning
         lightning.onChange = { [weak self] in self?.previewLightningConfiguration($0) }
+        let pendulum = NotchPendulumControls(configuration: pendulumDraft)
+        pendulumControls = pendulum
+        pendulum.onChange = { [weak self] in self?.previewPendulumConfiguration($0) }
         let hint = NSTextField(labelWithString: isIsolatedDraft
             ? "模拟 tok/s · 参数仅保存在这份草稿中，不更改已安装应用。"
             : "此窗口使用模拟 tok/s；顶部特效和菜单栏继续读取真实输出。")
@@ -238,7 +250,7 @@ final class NotchFlamePreviewController: NSWindowController, NSWindowDelegate {
         hint.textColor = .secondaryLabelColor
         hint.setAccessibilityIdentifier("notch-preview-scope")
         let stack = NSStackView(views: [titleLabel,subtitleLabel,effectControl,deviceLabel,samples,
-            speedRow,presets,editor,matrix,lightning,applyEffectButton,hint])
+            speedRow,presets,editor,matrix,lightning,pendulum,applyEffectButton,hint])
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.spacing = 12
@@ -252,6 +264,7 @@ final class NotchFlamePreviewController: NSWindowController, NSWindowDelegate {
         previewConfiguration(palette: settings.palette, appearance: settings.appearance)
         previewMatrixConfiguration(matrixDraft)
         previewLightningConfiguration(lightningDraft)
+        previewPendulumConfiguration(pendulumDraft)
         updateEffectControls()
         refreshGeometry()
     }
@@ -303,6 +316,15 @@ final class NotchFlamePreviewController: NSWindowController, NSWindowDelegate {
         previewLightningConfiguration(configuration)
     }
 
+    private func previewPendulumConfiguration(_ configuration: NotchPendulumConfiguration?) {
+        pendulumDraftValid = configuration?.validationError == nil && configuration != nil
+        if let configuration, pendulumDraftValid {
+            pendulumDraft = configuration
+            for scene in scenes { scene.flame.setPendulumConfiguration(configuration) }
+        }
+        updateApplyButton()
+    }
+
     private func rebuildPresets() {
         let palette = previewPalette ?? settings.palette
         speed.maxValue = selectedEffect == .flame ? palette.previewMaximum : 180
@@ -318,6 +340,7 @@ final class NotchFlamePreviewController: NSWindowController, NSWindowDelegate {
                 case .flame: title = "第 \(index) 档 · \(Int(rate.rounded()))"
                 case .matrix: title = "\(["", "慢流", "穿梭", "高速"][index]) · \(Int(rate))"
                 case .lightning: title = "\(["", "慢速仓鼠", "高速仓鼠", "极速仓鼠"][index]) · \(Int(rate))"
+                case .pendulum: title = "\(["", "轻摆", "交织", "翻转"][index]) · \(Int(rate))"
                 }
             }
             let button = NSButton(title: title, target: self, action: #selector(selectRate(_:)))
@@ -332,7 +355,7 @@ final class NotchFlamePreviewController: NSWindowController, NSWindowDelegate {
 
     func selectEffect(_ effect: NotchEffectStyle) {
         selectedEffect = effect
-        paletteEditor?.deactivateColors()
+        deactivateColorWells()
         refreshGeometry()
         updateEffectControls()
         rebuildPresets()
@@ -349,6 +372,9 @@ final class NotchFlamePreviewController: NSWindowController, NSWindowDelegate {
         }
         if selectedEffect == .lightning {
             guard settings.setLightningConfiguration(lightningDraft) else { return }
+        }
+        if selectedEffect == .pendulum {
+            guard pendulumDraftValid, settings.setPendulumConfiguration(pendulumDraft) else { return }
         }
         settings.effect = selectedEffect
         settings.isEnabled = true
@@ -371,10 +397,15 @@ final class NotchFlamePreviewController: NSWindowController, NSWindowDelegate {
             titleLabel.stringValue = selectedEffect.title
             subtitleLabel.stringValue = "仓鼠随速度换挡，无输出时慢速待机；鼠标经过时隐藏，移开恢复。"
             height = 704
+        case .pendulum:
+            titleLabel.stringValue = "混沌双摆 · 光轮轨迹"
+            subtitleLabel.stringValue = "曜黑摆杆、双色灯带；输出越快，摆动越强、光轨越长，无输出时轻摆待机。"
+            height = 580
         }
         paletteEditor?.isHidden = selectedEffect != .flame
         matrixControls?.isHidden = selectedEffect != .matrix
         lightningControls?.isHidden = selectedEffect != .lightning
+        pendulumControls?.isHidden = selectedEffect != .pendulum
         updateApplyButton()
         if let window {
             if selectedEffect == .lightning {
@@ -396,12 +427,13 @@ final class NotchFlamePreviewController: NSWindowController, NSWindowDelegate {
         let applied = settings.effect == selectedEffect && settings.isEnabled
             && (selectedEffect != .matrix || matrixDraft == settings.matrixConfiguration)
             && (selectedEffect != .lightning || lightningDraft == settings.lightningConfiguration)
+            && (selectedEffect != .pendulum || pendulumDraft == settings.pendulumConfiguration)
         if isIsolatedDraft {
             applyEffectButton.title = applied ? "草稿参数已保存" : "保存草稿参数"
         } else {
             applyEffectButton.title = applied ? "已应用 · \(selectedEffect.title)" : "保存并应用 · \(selectedEffect.title)"
         }
-        applyEffectButton.isEnabled = !applied
+        applyEffectButton.isEnabled = !applied && (selectedEffect != .pendulum || pendulumDraftValid)
     }
 
     private func refreshGeometry() {
@@ -420,6 +452,7 @@ final class FlamePreviewAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
             let effect: NotchEffectStyle = CommandLine.arguments.contains("--preview-lightning") ? .lightning
+                : CommandLine.arguments.contains("--preview-pendulum") ? .pendulum
                 : CommandLine.arguments.contains("--preview-matrix") ? .matrix : .flame
             preview = try NotchFlamePreviewController(effect: effect)
             preview?.showWindow(nil)
@@ -1011,6 +1044,78 @@ func exportMatrixPreview(to folder: URL, configuration: NotchMatrixConfiguration
     try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
         .write(to: folder.appendingPathComponent("manifest.json"))
     print("Exported native Matrix gravity wall draft to \(folder.path)")
+}
+
+/// Fixed-speed and accelerating samples retain the same physics state as the overlay.
+@MainActor
+func exportPendulumPreview(to folder: URL) throws {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let renderer = try NotchFlameRenderer()
+    let geometry = NotchFlameGeometry(notchWidth: 180, notchHeight: 32, effect: .pendulum)
+    let rates = [0.0, 20, 90, 180]
+    let labels = ["轻摆待机", "轻摆", "交织", "翻转"]
+    let sheet = try flameReviewImage(width: 1040, height: 428, scale: 2) { context in
+        flameText("混沌双摆 / CYBER PENDULUM", at: CGPoint(x: 24, y: 18), size: 20, color: .white)
+        for (index, rate) in rates.enumerated() {
+            let rendered = try renderer.image(geometry: geometry, time: 6.3, speed: rate, scale: 3)
+            for (row, background) in [FlamePreviewBackground.dark, .white].enumerated() {
+                drawFlameSample(context: context, image: rendered, geometry: geometry,
+                    rect: CGRect(x: index*260+8, y: 60+row*180, width: 244, height: 168),
+                    background: background, caption: "\(labels[index]) · 模拟 \(Int(rate)) tok/s")
+            }
+        }
+    }
+    try NSBitmapImageRep(cgImage: sheet).representation(using: .png, properties: [:])!
+        .write(to: folder.appendingPathComponent("pendulum-stages.png"))
+    let fps = 30.0
+    for transition in [false, true] {
+        let count = transition ? 1 : rates.count
+        let frameCount = transition ? 420 : 240
+        let name = transition ? "pendulum-transition.gif" : "pendulum-motion.gif"
+        guard let destination = CGImageDestinationCreateWithURL(folder.appendingPathComponent(name) as CFURL,
+            UTType.gif.identifier as CFString, frameCount, nil) else {
+            throw NSError(domain: "EmberCat.PendulumPreview", code: 1)
+        }
+        CGImageDestinationSetProperties(destination,
+            [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+        var motions = Array(repeating: NotchPendulumMotion(), count: count)
+        var animations = Array(repeating: NotchFlameAnimation(), count: count)
+        for index in 0..<count {
+            animations[index].setSpeed(transition ? 0 : rates[index], effect: .pendulum)
+            for _ in 0..<360 {
+                animations[index].advance(by: 1/60)
+                motions[index].advance(by: 1/60, heat: animations[index].heat)
+            }
+        }
+        for frame in 0..<frameCount {
+            let seconds = Double(frame)/fps
+            let input = seconds < 2 ? 0.0 : seconds < 5 ? 20 : seconds < 8 ? 90 : seconds < 11 ? 180 : 0
+            for index in 0..<count {
+                animations[index].setSpeed(transition ? input : rates[index], effect: .pendulum)
+                animations[index].advance(by: 1/fps)
+                motions[index].advance(by: 1/fps, heat: animations[index].heat)
+            }
+            let image = try flameReviewImage(width: count*260, height: 226, scale: 1) { context in
+                flameText(transition ? "混沌双摆 · 连续变速" : "混沌双摆 · 四档动效",
+                    at: CGPoint(x: 16, y: 14), size: 16, color: .white)
+                for index in 0..<count {
+                    let animation = animations[index]
+                    let rendered = try renderer.image(geometry: geometry, time: animation.phase,
+                        speed: pow(animation.heat, 1/0.8)*180, scale: 2,
+                        pendulumFrame: motions[index].frame(heat: animation.heat))
+                    drawFlameSample(context: context, image: rendered, geometry: geometry,
+                        rect: CGRect(x: index*260+8, y: 48, width: 244, height: 168), background: .dark,
+                        caption: transition ? "模拟输入 \(Int(input)) tok/s" : "\(labels[index]) · 模拟 \(Int(rates[index])) tok/s")
+                }
+            }
+            CGImageDestinationAddImage(destination, image,
+                [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 1/fps]] as CFDictionary)
+        }
+        guard CGImageDestinationFinalize(destination) else {
+            throw NSError(domain: "EmberCat.PendulumPreview", code: 2)
+        }
+    }
+    print("Exported native pendulum preview to \(folder.path)")
 }
 
 @MainActor

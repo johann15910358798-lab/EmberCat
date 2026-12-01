@@ -385,6 +385,7 @@ struct StatusPanelView: View {
         case .flame: "flame.fill"
         case .matrix: "chevron.left.forwardslash.chevron.right"
         case .lightning: "bolt.fill"
+        case .pendulum: "point.3.connected.trianglepath.dotted"
         }
     }
 
@@ -393,6 +394,7 @@ struct StatusPanelView: View {
         case .flame: .orange
         case .matrix: colorScheme == .dark ? .mint : Color(red: 0.12, green: 0.52, blue: 0.36)
         case .lightning: colorScheme == .dark ? .yellow : Color(red: 0.68, green: 0.43, blue: 0.08)
+        case .pendulum: colorScheme == .dark ? .cyan : Color(red: 0.28, green: 0.32, blue: 0.74)
         }
     }
 

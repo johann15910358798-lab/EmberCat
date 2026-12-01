@@ -1,7 +1,7 @@
 import AppKit
 
 enum NotchEffectStyle: String, CaseIterable {
-    case flame, matrix, lightning
+    case flame, matrix, lightning, pendulum
 
     var hasIdleAnimation: Bool { self != .flame }
 
@@ -10,8 +10,30 @@ enum NotchEffectStyle: String, CaseIterable {
         case .flame: "流焰"
         case .matrix: "Matrix 代码雨"
         case .lightning: "仓鼠发电机"
+        case .pendulum: "混沌双摆"
         }
     }
+}
+
+struct NotchPendulumConfiguration: Codable, Equatable {
+    static let standard = NotchPendulumConfiguration()
+    var firstHex = "#63D9F4"
+    var secondHex = "#FFAD48"
+
+    var firstRGB: SIMD3<Float> { NotchFlameBand(minimumSpeed: 0, hex: firstHex).rgb }
+    var secondRGB: SIMD3<Float> { NotchFlameBand(minimumSpeed: 0, hex: secondHex).rgb }
+
+    var validationError: String? {
+        for hex in [firstHex, secondHex] {
+            guard hex.count == 7, hex.first == "#",
+                  hex.dropFirst().allSatisfy({ $0.isASCII && $0.isHexDigit }) else {
+                return "颜色请使用 #RRGGBB 格式。"
+            }
+        }
+        return firstHex.uppercased() == secondHex.uppercased() ? "请为两节摆选择不同的颜色。" : nil
+    }
+
+    var canonical: Self { .init(firstHex: firstHex.uppercased(), secondHex: secondHex.uppercased()) }
 }
 
 struct NotchLightningConfiguration: Codable, Equatable {
@@ -382,6 +404,7 @@ final class NotchFlameSettings {
     private(set) var appearance: NotchFlameAppearance
     private(set) var matrixConfiguration: NotchMatrixConfiguration
     private(set) var lightningConfiguration: NotchLightningConfiguration
+    private(set) var pendulumConfiguration: NotchPendulumConfiguration
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -413,6 +436,24 @@ final class NotchFlameSettings {
         } else {
             lightningConfiguration = .standard
         }
+        if let data = defaults.data(forKey: "notchPendulumConfiguration"),
+           let saved = try? JSONDecoder().decode(NotchPendulumConfiguration.self, from: data),
+           saved.validationError == nil {
+            pendulumConfiguration = saved.canonical
+        } else {
+            pendulumConfiguration = .standard
+        }
+    }
+
+    @discardableResult
+    func setPendulumConfiguration(_ configuration: NotchPendulumConfiguration) -> Bool {
+        guard configuration.validationError == nil,
+              let data = try? JSONEncoder().encode(configuration.canonical) else { return false }
+        guard configuration.canonical != pendulumConfiguration else { return true }
+        pendulumConfiguration = configuration.canonical
+        defaults.set(data, forKey: "notchPendulumConfiguration")
+        NotificationCenter.default.post(name: .emberCatFlameSettingsChanged, object: self)
+        return true
     }
 
     @discardableResult
