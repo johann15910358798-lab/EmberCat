@@ -52,7 +52,7 @@ private final class FlamePreviewScene: NSView {
 
     init(geometry: NotchFlameGeometry, renderer: NotchFlameRenderer, background: FlamePreviewBackground) throws {
         self.background = background
-        flame = try NotchFlameMetalView(geometry: geometry, renderer: renderer)
+        flame = try NotchFlameMetalView(geometry: geometry, renderer: renderer, isPreview: true)
         flame.matrixColorSchemeOverride = background.matrixColorScheme
         super.init(frame: CGRect(x: 0, y: 0, width: 280, height: 168))
         wantsLayer = true
@@ -340,7 +340,7 @@ final class NotchFlamePreviewController: NSWindowController, NSWindowDelegate {
                 case .flame: title = "第 \(index) 档 · \(Int(rate.rounded()))"
                 case .matrix: title = "\(["", "慢流", "穿梭", "高速"][index]) · \(Int(rate))"
                 case .lightning: title = "\(["", "慢速仓鼠", "高速仓鼠", "极速仓鼠"][index]) · \(Int(rate))"
-                case .pendulum: title = "\(["", "轻摆", "交织", "翻转"][index]) · \(Int(rate))"
+                case .pendulum: title = "\(["", "交错", "交织", "翻转"][index]) · \(Int(rate))"
                 }
             }
             let button = NSButton(title: title, target: self, action: #selector(selectRate(_:)))
@@ -398,8 +398,8 @@ final class NotchFlamePreviewController: NSWindowController, NSWindowDelegate {
             subtitleLabel.stringValue = "仓鼠随速度换挡，无输出时慢速待机；鼠标经过时隐藏，移开恢复。"
             height = 704
         case .pendulum:
-            titleLabel.stringValue = "混沌双摆 · 光轮轨迹"
-            subtitleLabel.stringValue = "曜黑摆杆、双色灯带；输出越快，摆动越强、光轨越长，无输出时轻摆待机。"
+            titleLabel.stringValue = "混沌双摆 · 逆向重力"
+            subtitleLabel.stringValue = "细直杆固定连接刘海与支点，两根摆臂均可整圈旋转；重力朝上，输出越快、光轨越长。"
             height = 580
         }
         paletteEditor?.isHidden = selectedEffect != .flame
@@ -1053,7 +1053,7 @@ func exportPendulumPreview(to folder: URL) throws {
     let renderer = try NotchFlameRenderer()
     let geometry = NotchFlameGeometry(notchWidth: 180, notchHeight: 32, effect: .pendulum)
     let rates = [0.0, 20, 90, 180]
-    let labels = ["轻摆待机", "轻摆", "交织", "翻转"]
+    let labels = ["慢速翻摆", "交错", "交织", "翻转"]
     let sheet = try flameReviewImage(width: 1040, height: 428, scale: 2) { context in
         flameText("混沌双摆 / CYBER PENDULUM", at: CGPoint(x: 24, y: 18), size: 20, color: .white)
         for (index, rate) in rates.enumerated() {

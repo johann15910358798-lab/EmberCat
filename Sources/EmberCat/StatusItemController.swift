@@ -18,6 +18,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private var timerInterval: TimeInterval?
     private var lastTickUptime = ProcessInfo.processInfo.systemUptime
     private var displayedFrame: FrameKey?
+    private var rateText = ""
+    private var rateImage: NSImage?
     private var bag: Set<AnyCancellable> = []
     private var preview: MotionPreviewController?
     private var flamePreview: NotchFlamePreviewController?
@@ -89,7 +91,6 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             .sink { [weak self] snapshot in
                 guard let self else { return }
                 updateSpeed(max(0, snapshot.live.output))
-                updateToolTip()
             }
             .store(in: &bag)
     }
@@ -97,29 +98,70 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private func updateSpeed(_ speed: Double) {
         advanceMotion()
         director.setSpeed(speed)
-        updateRateLabel()
         updateTimer()
-        applyFrame()
+        // Live samples arrive independently of the animation timer. Rendering
+        // here as well can exceed the frame budget and redraw the same status
+        // item twice in one display cycle. Let the next tick publish them together.
+        if timer == nil {
+            updateRateLabel()
+            updateToolTip()
+            applyFrame()
+        }
     }
 
     private func updateRateLabel() {
-        guard let button = statusItem.button else { return }
-        button.title = showsTokenRate ? String(format: "%.1f tok/s", director.rawSpeed) : ""
-        button.imagePosition = showsTokenRate ? .imageLeading : .imageOnly
-        updateStatusItemWidth()
+        let title = showsTokenRate ? String(format: "%.1f tok/s", director.rawSpeed) : ""
+        guard title != rateText else { return }
+        rateText = title
+        displayedFrame = nil
+        guard !title.isEmpty else { rateImage = nil; return }
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
+            .foregroundColor: NSColor.black]
+        let size = (title as NSString).size(withAttributes: attributes)
+        rateImage = Self.bitmap(size: NSSize(width: ceil(size.width), height: 20)) {
+            (title as NSString).draw(at: NSPoint(x: 0, y: (20-size.height)/2), withAttributes: attributes)
+        }
     }
 
     private func updateStatusItemWidth() {
-        guard let button = statusItem.button else { return }
-        let imageWidth = button.image?.size.width ?? 18
-        let titleWidth = showsTokenRate
-            ? ceil((button.title as NSString).size(withAttributes: [.font: button.font!]).width) : 0
-        // AppKit's automatic status-item width adds more padding than this compact layout needs.
-        statusItem.length = imageWidth + (showsTokenRate ? titleWidth + 4 : 0) + 8
+        let length = (statusItem.button?.image?.size.width ?? 18) + 8
+        if statusItem.length != length { statusItem.length = length }
+    }
+
+    // A separate NSButton title makes AppKit shape text and rebuild constraints
+    // for every animated icon snapshot. Reuse the small speed-label bitmap instead.
+    private func statusImage(_ pet: NSImage) -> NSImage {
+        guard let rateImage else { return pet }
+        return Self.bitmap(size: NSSize(width: pet.size.width+4+rateImage.size.width, height: 20)) {
+            pet.draw(in: NSRect(origin: .zero, size: pet.size))
+            rateImage.draw(in: NSRect(x: pet.size.width+4, y: 0, width: rateImage.size.width, height: 20))
+        }
+    }
+
+    private static func bitmap(size: NSSize, draw: () -> Void) -> NSImage {
+        let image = NSImage(size: size)
+        for scale in [1, 2] {
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
+                pixelsWide: Int(size.width)*scale, pixelsHigh: Int(size.height)*scale,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                let context = NSGraphicsContext(bitmapImageRep: rep) else { continue }
+            rep.size = size
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            context.cgContext.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+            draw()
+            NSGraphicsContext.restoreGraphicsState()
+            image.addRepresentation(rep)
+        }
+        image.isTemplate = true
+        return image
     }
 
     private func updateToolTip() {
-        statusItem.button?.toolTip = String(format: "EmberCat · %@ · %.1f tok/s · %@", style.displayName, director.rawSpeed, motionTitle)
+        let tip = String(format: "EmberCat · %@ · %.1f tok/s · %@", style.displayName, director.rawSpeed, motionTitle)
+        if statusItem.button?.toolTip != tip { statusItem.button?.toolTip = tip }
     }
 
     private var motionTitle: String {
@@ -134,8 +176,9 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             return
         }
 
-        // Also advances confirmation timers and hand-drawn transition frames.
-        let interval = 1.0 / 60.0
+        // Each image assignment also makes AppKit rasterize status-bar replicas.
+        // Keep this tiny sprite at 30 Hz; elapsed-time motion preserves its cadence.
+        let interval = 1.0 / 30.0
         guard timer == nil || timerInterval != interval else { return }
         timer?.invalidate()
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
@@ -218,6 +261,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         panelState.showsTokenRate = selected
         defaults.set(selected, forKey: "showsTokenRate")
         updateRateLabel()
+        applyFrame()
     }
 
     private func selectStyle(_ selected: PetStyle) {
@@ -294,6 +338,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private func tick() {
         advanceMotion()
         updateTimer()
+        updateRateLabel()
         updateToolTip()
         applyFrame()
     }
@@ -313,7 +358,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             updateStatusItemWidth()
             return
         }
-        statusItem.button?.image = image
+        statusItem.button?.image = statusImage(image)
         updateStatusItemWidth()
     }
+
 }

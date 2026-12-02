@@ -42,6 +42,15 @@ struct NotchFlameGeometry {
             height: notchHeight + maximumDepth + 12)
     }
     var notch: CGRect { CGRect(x: padding, y: 0, width: notchWidth, height: notchHeight) }
+    // Give the moving arms room to read clearly while staying close to the notch.
+    var pendulumPivot: CGPoint { CGPoint(x: notch.midX, y: notchHeight+48) }
+    var pendulumVisualScale: CGFloat {
+        // Fit the complete orbit, including the tip hub and its bloom, below
+        // the notch. This changes presentation only, not the rigid-body physics.
+        let radius = NotchPendulumMotion.rodScale
+            * (NotchPendulumMotion.jointDistance+NotchPendulumMotion.secondTip) + 10
+        return min(1, (pendulumPivot.y-notchHeight-4)/CGFloat(radius))
+    }
     var cornerRadius: CGFloat { min(notchWidth / 2, notchHeight * 9 / 32) }
 }
 
@@ -84,13 +93,14 @@ final class NotchFlameRenderer {
     private let pipeline: MTLRenderPipelineState
     private let lightningPipeline: MTLRenderPipelineState
     private let pendulumPipeline: MTLRenderPipelineState
+    private let pendulumTrailPipeline: MTLRenderPipelineState
     private let matrixPipeline: MTLRenderPipelineState
     private let matrixPulsePipeline: MTLRenderPipelineState
     private let matrixMatterPipeline: MTLRenderPipelineState
     private let matrixOrbitPipeline: MTLRenderPipelineState
     private let noise: MTLTexture
-    private let glyphs: MTLTexture
-    private let matrixMatter: MTLTexture
+    private var glyphs: MTLTexture?
+    private var matrixMatter: MTLTexture?
     private let matrixSeed: UInt64
     private let lightningSeed: UInt64
     private var lightningMaterial: NotchLightningMaterial?
@@ -128,15 +138,6 @@ final class NotchFlameRenderer {
             noise.replace(region: MTLRegionMake2D(0, 0, 128, 128), mipmapLevel: 0,
                 withBytes: $0.baseAddress!, bytesPerRow: 128 * 4)
         }
-        glyphs = try Self.makeGlyphAtlas(device: device)
-        let matterDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba16Float,
-            width:1024,height:256,mipmapped:false)
-        matterDescriptor.usage = [.renderTarget,.shaderRead]
-        matterDescriptor.storageMode = .private
-        guard let matrixMatter = device.makeTexture(descriptor:matterDescriptor) else {
-            throw Self.error("Could not allocate captured code texture")
-        }
-        self.matrixMatter = matrixMatter
         let library = try device.makeLibrary(
             source: NotchFlameShader.source + NotchMatrixShader.source + NotchLightningShader.source
                 + NotchPendulumShader.source, options: nil)
@@ -147,8 +148,17 @@ final class NotchFlameRenderer {
         pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
         descriptor.fragmentFunction = library.makeFunction(name: "lightningFragment")
         lightningPipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+        descriptor.colorAttachments[0].isBlendingEnabled = true
+        descriptor.colorAttachments[0].sourceRGBBlendFactor = .one
+        descriptor.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+        descriptor.colorAttachments[0].sourceAlphaBlendFactor = .one
+        descriptor.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
         descriptor.fragmentFunction = library.makeFunction(name: "pendulumFragment")
         pendulumPipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+        descriptor.vertexFunction = library.makeFunction(name: "pendulumTrailVertex")
+        descriptor.fragmentFunction = library.makeFunction(name: "pendulumTrailFragment")
+        pendulumTrailPipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+        descriptor.vertexFunction = library.makeFunction(name: "flameVertex")
         descriptor.fragmentFunction = library.makeFunction(name: "matrixFragment")
         descriptor.colorAttachments[0].isBlendingEnabled = true
         descriptor.colorAttachments[0].sourceRGBBlendFactor = .one
@@ -187,6 +197,21 @@ final class NotchFlameRenderer {
               pendulumConfiguration: NotchPendulumConfiguration = .standard,
               reduceMotion: Bool = false, drawable: CAMetalDrawable? = nil,
               wait: Bool = false, matrixPass: MatrixFlowPass = .composed) throws {
+        if geometry.effect == .matrix, matrixMatter == nil {
+            glyphs = try Self.makeGlyphAtlas(device: device)
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float,
+                width: 1024, height: 256, mipmapped: false)
+            descriptor.usage = [.renderTarget, .shaderRead]
+            descriptor.storageMode = .private
+            guard let texture = device.makeTexture(descriptor: descriptor) else {
+                throw Self.error("Could not allocate captured code texture")
+            }
+            matrixMatter = texture
+        } else if geometry.effect != .matrix {
+            glyphs = nil
+            matrixMatter = nil
+        }
+        if geometry.effect != .lightning { lightningMaterial = nil }
         if geometry.effect == .lightning, lightningMaterial == nil {
             lightningMaterial = try NotchLightningMaterial(device: device)
         }
@@ -250,15 +275,23 @@ final class NotchFlameRenderer {
         if geometry.effect == .pendulum {
             let frame = pendulumFrame ?? NotchPendulumMotion.preview(at: time, heat: Double(heat), reduceMotion: reduceMotion)
             var pendulum = PendulumUniforms(joints: frame.joints,
-                anchor: SIMD4(Float(geometry.notch.midX), Float(geometry.notchHeight+36),
-                    Float(frame.trail.count), 0),
+                anchor: SIMD4(Float(geometry.pendulumPivot.x), Float(geometry.pendulumPivot.y),
+                    Float(frame.trail.count), Float(geometry.pendulumVisualScale)),
                 firstColor: SIMD4(pendulumConfiguration.firstRGB, 1),
                 secondColor: SIMD4(pendulumConfiguration.secondRGB, 1))
             encoder.setFragmentBytes(&pendulum, length: MemoryLayout<PendulumUniforms>.stride, index: 1)
             let trail = frame.trail.isEmpty ? [frame.joints] : frame.trail
-            trail.withUnsafeBufferPointer { buffer in
-                encoder.setFragmentBytes(buffer.baseAddress!,
-                    length: buffer.count*MemoryLayout<SIMD4<Float>>.stride, index: 2)
+            if frame.trail.count > 1 {
+                encoder.setRenderPipelineState(pendulumTrailPipeline)
+                encoder.setVertexBytes(&uniforms, length: MemoryLayout<FlameUniforms>.stride, index: 0)
+                encoder.setVertexBytes(&pendulum, length: MemoryLayout<PendulumUniforms>.stride, index: 1)
+                trail.withUnsafeBufferPointer { buffer in
+                    encoder.setVertexBytes(buffer.baseAddress!,
+                        length: buffer.count*MemoryLayout<SIMD4<Float>>.stride, index: 2)
+                }
+                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6,
+                    instanceCount: (frame.trail.count-1)*2)
+                encoder.setRenderPipelineState(pendulumPipeline)
             }
         }
         if geometry.effect == .lightning {
@@ -461,7 +494,12 @@ final class NotchFlameRenderer {
 @MainActor
 final class NotchFlameMetalView: MTKView, MTKViewDelegate {
     var geometry: NotchFlameGeometry {
-        didSet { if oldValue.effect != geometry.effect { pendulumMotion = NotchPendulumMotion() } }
+        didSet {
+            if oldValue.effect != geometry.effect {
+                pendulumMotion = NotchPendulumMotion()
+                refreshDisplay()
+            }
+        }
     }
     var drawsAnchor = false
     var onFadeOut: (() -> Void)?
@@ -483,12 +521,14 @@ final class NotchFlameMetalView: MTKView, MTKViewDelegate {
     }
     private let mouseLocation: @MainActor () -> CGPoint
     private let reduceMotion: @MainActor () -> Bool
+    private let isPreview: Bool
     private var reducedPointerTimer: Timer?
     var isTrackingMatrixPointer: Bool { effect == .matrix && (isRendering || reducedPointerTimer != nil) }
     var isTrackingLightningPointer: Bool { effect == .lightning && (isRendering || reducedPointerTimer != nil) }
     var animationPhase: Double { animation.phase }
     private var lastTime = ProcessInfo.processInfo.systemUptime
     private var accessibilityObserver: NSObjectProtocol?
+    private var windowObserver: NSObjectProtocol?
     private(set) var palette: NotchFlamePalette = .standard
     private(set) var flameAppearance: NotchFlameAppearance = .standard
     private(set) var matrixConfiguration: NotchMatrixConfiguration = .standard
@@ -510,11 +550,12 @@ final class NotchFlameMetalView: MTKView, MTKViewDelegate {
     private var frameLink: CADisplayLink?
     var isRendering: Bool { frameLink != nil }
 
-    init(geometry: NotchFlameGeometry, renderer: NotchFlameRenderer? = nil,
+    init(geometry: NotchFlameGeometry, renderer: NotchFlameRenderer? = nil, isPreview: Bool = false,
          mouseLocation: @escaping @MainActor () -> CGPoint = { NSEvent.mouseLocation },
          reduceMotion: @escaping @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }) throws {
         self.geometry = geometry
         self.lightningConfiguration = geometry.lightningConfiguration
+        self.isPreview = isPreview
         self.mouseLocation = mouseLocation
         self.reduceMotion = reduceMotion
         let renderer = try renderer ?? NotchFlameRenderer()
@@ -523,6 +564,7 @@ final class NotchFlameMetalView: MTKView, MTKViewDelegate {
         colorPixelFormat = .bgra8Unorm
         clearColor = MTLClearColorMake(0, 0, 0, 0)
         layer?.isOpaque = false
+        (layer as? CAMetalLayer)?.maximumDrawableCount = 2
         preferredFramesPerSecond = 60
         autoResizeDrawable = false
         enableSetNeedsDisplay = false
@@ -543,6 +585,17 @@ final class NotchFlameMetalView: MTKView, MTKViewDelegate {
         super.viewDidMoveToWindow()
         pauseFrames()
         stopReducedPointerTracking()
+        if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) }
+        windowObserver = nil
+        if let window {
+            windowObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    if self?.effect == .pendulum { self?.resumeIfNeeded() }
+                }
+            }
+        }
         refreshDisplay()
         if window != nil { resumeIfNeeded() }
     }
@@ -566,8 +619,12 @@ final class NotchFlameMetalView: MTKView, MTKViewDelegate {
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         let size = CGSize(width: ceil(bounds.width * scale), height: ceil(bounds.height * scale))
         if drawableSize != size { drawableSize = size }
-        preferredFramesPerSecond = NotchDisplayProfile.frameRate(
+        let displayFPS = NotchDisplayProfile.frameRate(
             for: maximumFramesPerSecond ?? window?.screen?.maximumFramesPerSecond ?? 60)
+        // Small pendulums do not need three independent 120 Hz preview surfaces.
+        preferredFramesPerSecond = effect == .pendulum
+            ? min(displayFPS, isPreview || lastSpeed <= 0 || ProcessInfo.processInfo.isLowPowerModeEnabled ? 30 : 60)
+            : displayFPS
         updateFrameRate()
         // A paused reduced-motion surface still needs one redraw after a resize or display change.
         if !isRendering, !animation.isHidden { draw() }
@@ -576,6 +633,7 @@ final class NotchFlameMetalView: MTKView, MTKViewDelegate {
     func setSpeed(_ speed: Double, active: Bool = true) {
         lastSpeed = speed
         lastActive = active
+        if effect == .pendulum { refreshDisplay() }
         animation.setSpeed(speed, active: active, effect: effect, color: palette.color(for: speed))
         if accessibilityObserver == nil {
             accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -623,7 +681,21 @@ final class NotchFlameMetalView: MTKView, MTKViewDelegate {
         if !isRendering, !animation.isHidden { draw() }
     }
 
+    private var canPresentFrames: Bool {
+        guard let window else { return false }
+        // A transparent overlay can become "occluded" before its fade reaches
+        // zero. It must finish that fade to notify the controller to hide it.
+        return window.isVisible && !window.isMiniaturized && !isHiddenOrHasHiddenAncestor
+            && (!isPreview || window.occlusionState.contains(.visible))
+    }
+
     private func resumeIfNeeded() {
+        guard effect != .pendulum || canPresentFrames else {
+            pauseFrames()
+            stopReducedPointerTracking()
+            releaseDrawables()
+            return
+        }
         let reduced = reduceMotion()
         updateReducedPointerTracking()
         guard animation.needsFrames(reduceMotion: reduced) else { pauseFrames(); return }
@@ -733,6 +805,7 @@ final class NotchFlameMetalView: MTKView, MTKViewDelegate {
 
     func stop() {
         pauseFrames()
+        releaseDrawables()
         stopReducedPointerTracking()
         holeInteraction.reset()
         lightningVisibility = 1
@@ -749,6 +822,7 @@ final class NotchFlameMetalView: MTKView, MTKViewDelegate {
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
+        guard effect != .pendulum || canPresentFrames else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let reduced = reduceMotion()
         let delta = now-lastTime
