@@ -9,8 +9,8 @@ struct NotchPendulumFrame {
 /// In units of rodScale: first arm [-0.35, 1.15], bearing at 0.8;
 /// second arm [-0.5, 1.05] about that bearing. Both masses are 1.
 /// M = [[I1 + m2*a², m2*a*c2*cos(d)], [same, I2]], with I about each bearing.
-/// Angles are measured from the gravity direction. Screen y grows down, so the
-/// rotated physical world has gravity (0, -g), towards the top of the screen.
+/// Angles are measured from the gravity direction. Screen y grows down, so
+/// gravity (0, +g) points towards the bottom of the screen.
 struct NotchPendulumMotion {
     static let step = 1.0 / 120
     static let maximumTrailCount = 64
@@ -87,8 +87,8 @@ struct NotchPendulumMotion {
     }
 
     var joints: SIMD4<Float> {
-        let first = SIMD2(sin(state.x), -cos(state.x)) * (Self.rodScale*Self.jointDistance)
-        let second = first + SIMD2(sin(state.y), -cos(state.y)) * (Self.rodScale*Self.secondTip)
+        let first = SIMD2(sin(state.x), cos(state.x)) * (Self.rodScale*Self.jointDistance)
+        let second = first + SIMD2(sin(state.y), cos(state.y)) * (Self.rodScale*Self.secondTip)
         return SIMD4(Float(first.x), Float(first.y), Float(second.x), Float(second.y))
     }
 

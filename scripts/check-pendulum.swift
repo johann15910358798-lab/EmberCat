@@ -121,13 +121,13 @@ struct PendulumCheck {
         func pump(_ seconds: Double = 0.3) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
         func descendants(_ view: NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
 
-        // A small displacement falls towards the top of the screen, not down
-        // from a hanging cable. Verify actual motion with the drive disabled.
+        // A small displacement falls towards the bottom of the screen.
+        // Verify actual motion with the drive disabled.
         var gravity = NotchPendulumMotion(angles: SIMD2(0.3,0.3))
         let initialTipY = gravity.joints.w
         for _ in 0..<30 { gravity.advance(by: 1/120, heat: 1, driven: false) }
-        try require(gravity.joints.y < 0 && gravity.joints.w < initialTipY,
-            "Gravity accelerates displaced arms upwards on screen")
+        try require(gravity.joints.y > 0 && gravity.joints.w > initialTipY,
+            "Gravity accelerates displaced arms downwards on screen")
 
         // The undriven integrator must conserve mechanical energy over many periods.
         var conservative = NotchPendulumMotion(angles: SIMD2(2.0, 2.2))

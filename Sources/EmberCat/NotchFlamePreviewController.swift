@@ -398,8 +398,8 @@ final class NotchFlamePreviewController: NSWindowController, NSWindowDelegate {
             subtitleLabel.stringValue = "仓鼠随速度换挡，无输出时慢速待机；鼠标经过时隐藏，移开恢复。"
             height = 704
         case .pendulum:
-            titleLabel.stringValue = "混沌双摆 · 逆向重力"
-            subtitleLabel.stringValue = "细直杆固定连接刘海与支点，两根摆臂均可整圈旋转；重力朝上，输出越快、光轨越长。"
+            titleLabel.stringValue = "混沌双摆"
+            subtitleLabel.stringValue = "细直杆固定连接刘海与支点，两根摆臂均可整圈旋转；重力朝下，输出越快、光轨越长。"
             height = 580
         }
         paletteEditor?.isHidden = selectedEffect != .flame
