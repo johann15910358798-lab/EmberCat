@@ -1,0 +1,11 @@
+Use case: illustration-story
+Asset type: transparent PNG desktop pet for EmberCat on macOS.
+Image 1 is a CHARACTER AND DRAWING-STYLE REFERENCE, not a pose to retain.
+
+Redraw this same charcoal-black cat in a new, anatomically believable resting pose. The cat is lying prone behind the front edge of an invisible tabletop, seen from straight in front at tabletop height. Its head is lowered all the way, with the soft underside of its chin resting on the surface. The cheeks look softly supported, while the skull and muzzle retain natural round volume. Two small front paws extend naturally from the shoulders beside the chin, supporting the relaxed pose. The shoulders and a small hint of the back sit behind the head. The face, chin and forepaws form a coherent connected silhouette. It should feel like a real cat that has laid its head on a desk and is quietly looking up at the person using the computer.
+
+Keep the reference character's charcoal-black fur, subtle warm dark-gray shading, rounded cheeks, dark outlines, muted pink inner ears, fine pale whiskers and large amber-gold eyes. Keep its charming clean 2D illustrated style, with restrained soft shading. The eyes are open, warm and attentive. Both pupils are clearly separated from the amber irises, roughly centered, with small white highlights; the pupils will later track a cursor while the rest of the artwork stays still. Preserve natural facial proportions. Do not squash or stretch a copied face. Draw the pose afresh.
+
+Composition: one complete front-facing cat, centered, low and relaxed. Compact enough to be readable when displayed around 75 pixels wide. The chin and front paws meet a clear horizontal contact line near the bottom of the character. Show both ears and all whisker tips with generous empty transparent margins. Subtle contact compression only, no separate cast shadow. No tall seated torso, no curled ball body, no upright sitting pose, no disconnected cutout head, no detached oval paws, no floating cheeks, no heart or decorative marks.
+
+Background: truly transparent RGBA alpha. Do not draw the tabletop, desk, Dock, ground plane, horizon, background, checkerboard pattern, text, logos or watermark. The invisible supporting surface is described only to make the pose physically convincing. Deliver the isolated cat itself.

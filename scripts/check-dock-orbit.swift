@@ -21,7 +21,10 @@ struct DockOrbitCheck {
         do {
             let args = CommandLine.arguments
             let report: [String: Any]
-            if args.contains("--preview") {
+            if let index = args.firstIndex(of: "--export"), args.count > index + 1 {
+                try exportRestingCat(to: URL(fileURLWithPath: args[index + 1], isDirectory: true))
+                report = ["summary": "Resting cat rendered with production eye layers"]
+            } else if args.contains("--preview") {
                 report = try livePreview()
             } else {
                 report = try checks(native: args.contains("--native"))
@@ -251,46 +254,38 @@ struct DockOrbitCheck {
               let trail = panel.contentView?.layer?.sublayers?.first(where: { $0.name == "dock-paw-trail" }) else {
             throw NSError(domain: "Missing sprite or footprint layer", code: 1)
         }
-        try require(sprite.contents != nil, "Sprite image is missing")
+        try require(sprite.contents == nil, "Resting-only mode loaded a running sprite")
         guard let idle = panel.contentView?.subviews.first as? DockIdleCatView else {
             throw NSError(domain: "Missing Dock idle artwork", code: 1)
         }
         let gazeAllowed = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         try require(!idle.isHidden && sprite.isHidden && !idle.isOpaque,
-                    "Idle mode did not show only the transparent seated cat")
+                    "Dock mode did not show only the transparent resting face")
         try require(abs(panel.frame.minX + idle.frame.midX - placement.dockFrame.midX) < 0.001
                     && abs(panel.frame.minY + idle.frame.minY + DockOrbitPath.idleGroundInset - placement.dockFrame.maxY) < 0.001,
                     "Native idle cat is not centered or grounded")
         pump(0.3)
         try require(idle.isTracking == gazeAllowed,
                     "Idle cat did not track the pointer (window visible: \(panel.isVisible), occlusion: \(panel.occlusionState.rawValue))")
-        controller.update(speed: 65)
-        pump(2)
-        try require(controller.isAnimating, "Measured speed did not start the display link")
-        try require(idle.isHidden && !idle.isTracking && !sprite.isHidden,
-                    "Running kept the seated cat or its gaze timer active")
-        try require(trail.sublayers?.isEmpty == false, "Native footprint layer is empty")
-        settings.setTrailColor(DockOrbitSettings.color(hex: "#CC33FF")!)
-        try require(trail.sublayers!.allSatisfy { $0.shadowColor == settings.trailColor.cgColor },
-                    "Existing footprints did not recolor immediately")
-        let position = sprite.position
-        pump(0.3)
-        try require(position != sprite.position, "Native layer did not move")
-        controller.update(speed: 0)
-        pump(13)
-        try require(!controller.isAnimating && trail.sublayers?.isEmpty != false, "Native footprints did not expire and stop")
-        try require(!idle.isHidden && sprite.isHidden && idle.isTracking == gazeAllowed,
-                    "Stopping did not return to mouse-following idle artwork")
-        try require(abs(panel.frame.minX + sprite.position.x - placement.dockFrame.midX) < 0.001,
-                    "Next run is not parked at the Dock midpoint")
-        controller.update(speed: 65)
-        pump(1.5)
+        let restingFrame = panel.frame
+        for speed in [8.0, 65, 180, 0] {
+            controller.update(speed: speed)
+            pump(0.3)
+            try require(!controller.isAnimating && panel.frame == restingFrame,
+                        "Token-rate changes moved the resting cat or started its orbit display link")
+            try require(!idle.isHidden && idle.isTracking == gazeAllowed && sprite.isHidden,
+                        "Token-rate changes interrupted the resting face or its gaze")
+            try require(trail.sublayers?.isEmpty != false, "Resting-only mode left footprints")
+        }
+        try require(panel.frame.width <= DockOrbitPath.idleSize + 1
+                    && panel.frame.height <= DockOrbitPath.idleSize + 1,
+                    "Resting-only mode retained a Dock-wide rendering surface")
         fixture.reduced = true
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         try require(!controller.isAnimating && panel.isVisible && trail.sublayers?.isEmpty != false,
                     "Reduce Motion did not stop movement and clear the trail")
         try require(!idle.isHidden && !idle.isTracking && idle.gaze.direction == .zero,
-                    "Reduce Motion did not leave a neutral seated cat")
+                    "Reduce Motion did not leave a neutral resting cat")
         fixture.reduced = false
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         controller.update(speed: 0)
@@ -304,7 +299,7 @@ struct DockOrbitCheck {
         settings.isEnabled = true
         try require(NSApp.windows.filter { $0.title == title }.count == 1 && panel.isVisible, "Toggling created duplicate windows")
         let oldFrame = panel.frame
-        fixture.lookup = .found(DockPlacement(dockFrame: placement.dockFrame.insetBy(dx: 100, dy: 0),
+        fixture.lookup = .found(DockPlacement(dockFrame: placement.dockFrame.insetBy(dx: 100, dy: 0).offsetBy(dx: 30, dy: 0),
                                               screenFrame: placement.screenFrame, displayID: 1, scale: placement.scale, framesPerSecond: 60))
         NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
         pump(1.8)
@@ -329,11 +324,53 @@ struct DockOrbitCheck {
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
         try require(!controller.isAnimating && panel.isVisible, "Wake replayed stale speed")
         controller.update(speed: 65)
-        try require(controller.isAnimating, "Fresh post-wake speed did not resume")
+        try require(!controller.isAnimating && !idle.isHidden && idle.isTracking == gazeAllowed,
+                    "Post-wake output must keep the cat resting and tracking the pointer")
         controller.shutdown()
         try require(!panel.isVisible && !controller.isAnimating, "Shutdown leaked the overlay")
         try require(!idle.isTracking, "Shutdown leaked the gaze timer")
-        print("PASS: transparent centered idle artwork, gaze/run switching, click-through, resize, hide, sleep and shutdown")
+        print("PASS: grounded resting face at every speed, gaze, no footprints, click-through, resize, hide, sleep and shutdown")
+    }
+
+    @MainActor static func exportRestingCat(to folder: URL) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        _ = NSApplication.shared
+        let directions: [(String, CGVector)] = [
+            ("left", CGVector(dx: -1, dy: 0)), ("center", .zero),
+            ("right", CGVector(dx: 1, dy: 0)), ("up", CGVector(dx: 0, dy: 1)),
+            ("down", CGVector(dx: 0, dy: -1)),
+        ]
+        let width = 1200, height = 420
+        let context = CGContext(data: nil, width: width, height: height,
+            bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        for row in 0..<2 {
+            let dark = row == 0
+            let y = CGFloat(row * 210)
+            (dark ? NSColor(srgbRed: 0.12, green: 0.13, blue: 0.16, alpha: 1)
+                  : NSColor(srgbRed: 0.91, green: 0.90, blue: 0.87, alpha: 1)).setFill()
+            NSRect(x: 0, y: y, width: CGFloat(width), height: 210).fill()
+            let edgeY = y + 50
+            (dark ? NSColor(srgbRed: 0.20, green: 0.21, blue: 0.25, alpha: 1)
+                  : NSColor(srgbRed: 0.78, green: 0.77, blue: 0.74, alpha: 1)).setFill()
+            NSRect(x: 0, y: y, width: CGFloat(width), height: 50).fill()
+            NSColor.white.withAlphaComponent(0.45).setFill()
+            NSRect(x: 0, y: edgeY - 1, width: CGFloat(width), height: 1).fill()
+            for (index, item) in directions.enumerated() {
+                let rect = NSRect(x: CGFloat(index * 240 + 15), y: edgeY - 210 * 137 / 1024,
+                                  width: 210, height: 210)
+                DockIdleCatArtwork.shared.draw(in: rect, direction: item.1)
+                (item.0 as NSString).draw(at: CGPoint(x: CGFloat(index * 240 + 95), y: y + 16),
+                    withAttributes: [.font: NSFont.monospacedSystemFont(ofSize: 13, weight: .medium),
+                                     .foregroundColor: dark ? NSColor.white : NSColor.darkGray])
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        let image = context.makeImage()!
+        try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!
+            .write(to: folder.appendingPathComponent("dock-resting-gaze.png"))
     }
 
     @MainActor static func livePreview() throws -> [String: Any] {
@@ -348,7 +385,7 @@ struct DockOrbitCheck {
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = DockOrbitSettings(defaults: defaults)
         settings.isEnabled = true
-        let title = "EmberCat · Dock 跑圈预览（模拟 65 tok/s）"
+        let title = "EmberCat · Dock 黑猫预览（模拟 65 tok/s）"
         let controller = DockOrbitController(settings: settings, locate: { locator.locate() }, windowTitle: title)
         defer { controller.shutdown() }
         let caption = NSPanel(contentRect: CGRect(x: placement.dockFrame.midX - 190, y: placement.dockFrame.maxY + 62, width: 380, height: 30),
@@ -359,7 +396,7 @@ struct DockOrbitCheck {
         caption.level = .floating
         caption.isReleasedWhenClosed = false
         caption.hidesOnDeactivate = false
-        let label = NSTextField(labelWithString: "Dock 跑圈预览 · 模拟 65 tok/s · 40 秒后关闭")
+        let label = NSTextField(labelWithString: "Dock 黑猫预览 · 眼睛跟随鼠标 · 40 秒后关闭")
         label.alignment = .center
         label.textColor = .white
         label.font = .systemFont(ofSize: 12)
@@ -382,6 +419,14 @@ struct DockOrbitCheck {
             }
         }
         let path = DockOrbitPath(dockFrame: placement.dockFrame, screenFrame: placement.screenFrame)!
+        if !DockOrbitSettings.orbitFeatureEnabled {
+            try require(!trace.isEmpty && trace.allSatisfy {
+                abs($0["x"]! - placement.dockFrame.midX) < 1 && abs($0["angle"]!) < 0.001
+            }, "The resting cat moved with token-rate input")
+            try require(!controller.isAnimating, "Resting mode retained the orbit display link")
+            return ["summary": "40-second resting preview on the actual Dock", "simulatedTokensPerSecond": 65,
+                    "tokenRecordWrites": 0, "orbitEnabled": false, "trace": trace]
+        }
         let top = trace.filter { abs($0["y"]! - path.bounds.maxY) < 1 }
         let bottom = trace.filter { abs($0["y"]! - path.bounds.minY) < 1 }
         try require(!top.isEmpty && !bottom.isEmpty && trace.contains { $0["x"]! > path.bounds.maxX - 2 }

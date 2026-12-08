@@ -16,11 +16,11 @@ struct CatGazeCheck {
     }
 
     static func boundedDirections() {
-        let rect = CGRect(x: 0, y: 0, width: 320, height: 320)
-        let right = CatGaze.target(for: CGPoint(x: 100_000, y: 201.6), in: rect)
-        let left = CatGaze.target(for: CGPoint(x: -100_000, y: 201.6), in: rect)
-        let up = CatGaze.target(for: CGPoint(x: 182.4, y: 100_000), in: rect)
-        let down = CatGaze.target(for: CGPoint(x: 182.4, y: -100_000), in: rect)
+        let rect = CGRect(x: 0, y: 0, width: 1024, height: 1024)
+        let right = CatGaze.target(for: CGPoint(x: 100_000, y: 341.75), in: rect)
+        let left = CatGaze.target(for: CGPoint(x: -100_000, y: 341.75), in: rect)
+        let up = CatGaze.target(for: CGPoint(x: 540.5, y: 100_000), in: rect)
+        let down = CatGaze.target(for: CGPoint(x: 540.5, y: -100_000), in: rect)
         close(right.dx, 1)
         close(left.dx, -1)
         close(up.dy, 1)
@@ -28,6 +28,7 @@ struct CatGazeCheck {
         let diagonal = CatGaze.target(for: CGPoint(x: -100_000, y: 100_000), in: rect)
         precondition(hypot(diagonal.dx, diagonal.dy) <= 1.000000001)
         precondition(diagonal.dx < 0 && diagonal.dy > 0)
+        precondition(CatGaze.target(for: CGPoint(x: 540.5, y: 341.75), in: rect) == .zero)
         print("PASS: up/down/left/right and distant diagonal targets stay inside the gaze limit")
     }
 

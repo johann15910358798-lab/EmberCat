@@ -9,6 +9,8 @@ extension Notification.Name {
 
 @MainActor
 final class DockOrbitSettings: ObservableObject {
+    // Retain the orbit implementation for later; the current Dock pet stays resting.
+    nonisolated static let orbitFeatureEnabled = false
     enum Status { case disabled, following, waitingForDock, needsAccessibility }
     static let shared = DockOrbitSettings()
     static let trailPresets: [(name: String, hex: String)] = [

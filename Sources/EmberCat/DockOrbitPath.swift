@@ -12,8 +12,8 @@ struct DockOrbitPath {
     // Keep the paws on the contour instead of aligning the transparent canvas.
     static let groundInset: CGFloat = 1.5
     static let groundOffset = spriteSize.height / 2 - groundInset
-    static let idleSize: CGFloat = 64
-    // CatIdleBase.png's feet end at row 887 on its 1024px transparent canvas.
+    static let idleSize: CGFloat = 88
+    // The resting chin and paws end at row 887 on the 1024px transparent canvas.
     static let idleGroundInset = idleSize * 137 / 1024
     let dockFrame: CGRect
     let dockRadius: CGFloat

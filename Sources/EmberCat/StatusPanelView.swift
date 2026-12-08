@@ -9,7 +9,7 @@ final class StatusPanelState: ObservableObject {
 
         var size: NSSize {
             switch self {
-            case .menu: NSSize(width: 344, height: 488)
+            case .menu: NSSize(width: 344, height: DockOrbitSettings.orbitFeatureEnabled ? 488 : 458)
             case .sources: NSSize(width: 640, height: 500)
             }
         }
@@ -221,7 +221,7 @@ struct StatusPanelView: View {
             .padding(.bottom, 10)
             panelDivider
             dockRow
-            pawColors
+            if DockOrbitSettings.orbitFeatureEnabled { pawColors }
         }
     }
 
@@ -233,7 +233,7 @@ struct StatusPanelView: View {
                 .frame(width: 18)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text("绕 Dock 跑圈")
+                Text(DockOrbitSettings.orbitFeatureEnabled ? "绕 Dock 跑圈" : "Dock 黑猫")
                     .font(.system(size: 12))
                 HStack(spacing: 6) {
                     Text(dockSubtitle)
@@ -249,7 +249,7 @@ struct StatusPanelView: View {
                 .lineLimit(1)
             }
             Spacer(minLength: 0)
-            Toggle("绕 Dock 跑圈", isOn: Binding(get: { state.showsDockCat }, set: { onSelectDock($0) }))
+            Toggle("Dock 黑猫", isOn: Binding(get: { state.showsDockCat }, set: { onSelectDock($0) }))
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.mini)
@@ -257,7 +257,7 @@ struct StatusPanelView: View {
         }
         .padding(.horizontal, 12)
         .padding(.top, 10)
-        .padding(.bottom, 4)
+        .padding(.bottom, DockOrbitSettings.orbitFeatureEnabled ? 4 : 10)
     }
 
     private var pawColors: some View {
@@ -404,6 +404,14 @@ struct StatusPanelView: View {
     }
 
     private var dockSubtitle: String {
+        if !DockOrbitSettings.orbitFeatureEnabled {
+            guard state.showsDockCat else { return "趴在 Dock 上，眼睛跟随鼠标" }
+            switch dockSettings.status {
+            case .needsAccessibility: return "需要辅助功能权限"
+            case .waitingForDock: return "Dock 显示后黑猫回来"
+            case .following, .disabled: return "趴在 Dock 上，眼睛跟随鼠标"
+            }
+        }
         guard state.showsDockCat else { return "黑猫沿 Dock 边缘跑动" }
         switch dockSettings.status {
         case .needsAccessibility: return "需要辅助功能权限"

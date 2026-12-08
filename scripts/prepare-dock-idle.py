@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive transparent Dock idle artwork and gaze layers from the supplied PNG.
+"""Derive the resting Dock cat and gaze layers from the redrawn artwork.
 
 Offline and deterministic; requires Pillow.
 The original artwork is never modified.
@@ -15,7 +15,8 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "Artwork/DockIdleCat/black-cat-original.png"
+SOURCE = ROOT / "Artwork/DockIdleCat/black-cat-resting-sunburst.png"
+REFERENCE = ROOT / "Artwork/DockIdleCat/black-cat-original.png"
 PORTRAIT = ROOT / "Sources/EmberCat/Resources/DockIdleCat/CatIdle.png"
 SIZE = 1024
 
@@ -29,8 +30,10 @@ def placement(source):
     bounds = (max(0, left - 4), max(0, top - 4),
               min(source.width, right + 4), min(source.height, bottom + 4))
     cat = source.crop(bounds)
-    cat.thumbnail((776, 776), Image.Resampling.LANCZOS)
-    position = ((SIZE - cat.width) // 2, (SIZE - cat.height) // 2 - 4)
+    cat.thumbnail((880, 880), Image.Resampling.LANCZOS)
+    solid = cat.getchannel("A").point(lambda alpha: 255 if alpha >= 128 else 0).getbbox()
+    # Register the chin and paws to the same ground line used by DockOrbitPath.
+    position = ((SIZE - cat.width) // 2, 887 - solid[3])
     return bounds, cat.size, position
 
 
@@ -64,8 +67,8 @@ def eye_layers(source):
     pupils = []
     both_eyes = Image.new("L", source.size)
     pixels = source.load()
-    for box, seed in [((506, 377, 671, 532), (606, 448)),
-                      ((774, 338, 932, 491), (841, 409))]:
+    for box, seed in [((535, 495, 743, 690), (656, 585)),
+                      ((887, 484, 1090, 679), (970, 574))]:
         left, top, right, bottom = box
         amber = {}
         for y in range(top, bottom):
@@ -112,7 +115,13 @@ def eye_layers(source):
         lifted = source.copy()
         lifted.putalpha(ImageChops.multiply(source.getchannel("A"),
                                            pupil.filter(ImageFilter.GaussianBlur(0.4))))
-        pupils.append(lifted)
+        # Neutral eyes face forward; both later move in the same cursor direction.
+        eye_bounds, pupil_bounds = aperture.getbbox(), pupil.getbbox()
+        dx = round((eye_bounds[0]+eye_bounds[2]-pupil_bounds[0]-pupil_bounds[2])/2)
+        dy = round((eye_bounds[1]+eye_bounds[3]-pupil_bounds[1]-pupil_bounds[3])/2)
+        centered = Image.new("RGBA", source.size)
+        centered.alpha_composite(lifted, (dx, dy))
+        pupils.append(centered)
         both_eyes = ImageChops.lighter(both_eyes, aperture.filter(ImageFilter.GaussianBlur(0.35)))
     mask = Image.new("RGBA", source.size, (255, 255, 255, 0))
     mask.putalpha(both_eyes)
@@ -123,8 +132,6 @@ def main():
     PORTRAIT.parent.mkdir(parents=True, exist_ok=True)
     source = Image.open(SOURCE).convert("RGBA")
     geometry = placement(source)
-    original = place_layer(source, geometry)
-    original.resize((256, 256), Image.Resampling.LANCZOS).save(PORTRAIT, optimize=True)
     base, pupils, mask = eye_layers(source)
     layers = {"CatIdleBase.png": place_layer(base, geometry),
               "CatPupilLeft.png": place_layer(pupils[0], geometry),
@@ -132,15 +139,27 @@ def main():
               "CatEyesMask.png": place_layer(mask, geometry)}
     for name, image in layers.items():
         image.save(PORTRAIT.parent / name, optimize=True)
+    original = layers["CatIdleBase.png"].copy()
+    for name in ["CatPupilLeft.png", "CatPupilRight.png"]:
+        pupil = layers[name].copy()
+        pupil.putalpha(ImageChops.multiply(pupil.getchannel("A"), layers["CatEyesMask.png"].getchannel("A")))
+        original.alpha_composite(pupil)
+    original.resize((256, 256), Image.Resampling.LANCZOS).save(PORTRAIT, optimize=True)
     manifest = {
         "source": str(SOURCE.relative_to(ROOT)),
-        "sourceKind": "User-supplied transparent PNG, received 2026-11-03",
+        "sourceKind": "Resting pose redrawn from the user-supplied cat with the previously used image API",
         "sourceSha256": hashlib.sha256(SOURCE.read_bytes()).hexdigest(),
+        "reference": str(REFERENCE.relative_to(ROOT)),
+        "referenceSha256": hashlib.sha256(REFERENCE.read_bytes()).hexdigest(),
+        "provider": "https://api.aimindsky.com/v1",
+        "model": "gpt-image-2.5-sunburst",
+        "generatedOn": "2026-12-08",
+        "prompt": "Artwork/DockIdleCat/black-cat-resting.prompt.txt",
         "cropBounds": list(geometry[0]),
         "solidAlphaBounds": list(original.getchannel("A").point(lambda a: 255 if a >= 128 else 0).getbbox()),
         "generator": "scripts/prepare-dock-idle.py",
-        "uses": ["transparent cat at the center of the Dock while idle", "mouse-following pupils"],
-        "eyeLayers": "Original pupils and highlights lifted from the PNG; amber repaired underneath",
+        "uses": ["resting cat at the center of the Dock at every output speed", "mouse-following pupils"],
+        "eyeLayers": "Pupils and highlights lifted and centered in their fixed apertures; amber repaired underneath",
         "outputs": {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
                     for path in [PORTRAIT] + [PORTRAIT.parent / name for name in layers]},
     }

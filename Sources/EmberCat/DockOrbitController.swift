@@ -36,12 +36,13 @@ private final class DockCatView: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func present(pose: DockOrbitPath.Pose, path: DockOrbitPath, trail: DockPawTrail,
+    func present(pose: DockOrbitPath.Pose, path: DockOrbitPath, canvas: CGRect, trail: DockPawTrail,
                  color: NSColor, image: NSImage?, scale: CGFloat, resting: Bool) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let canvas = path.canvasFrame
-        footprints.present(trail, path: path, color: color, scale: scale)
+        if DockOrbitSettings.orbitFeatureEnabled {
+            footprints.present(trail, path: path, color: color, scale: scale)
+        }
         sprite.position = CGPoint(x: pose.center.x - canvas.minX, y: pose.center.y - canvas.minY)
         sprite.transform = CATransform3DMakeRotation(pose.angle, 0, 0, 1)
         sprite.contentsScale = scale
@@ -85,7 +86,7 @@ final class DockOrbitController: NSObject {
     init(settings: DockOrbitSettings = .shared,
          locate: (@MainActor () -> DockLookup)? = nil,
          reduceMotion: @escaping @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
-         windowTitle: String = "EmberCat · Dock 跑圈") {
+         windowTitle: String = "EmberCat · Dock 黑猫") {
         self.settings = settings
         let locator = DockLocator()
         self.locate = locate ?? { locator.locate() }
@@ -98,7 +99,7 @@ final class DockOrbitController: NSObject {
 
     func update(speed: Double) {
         guard !stopped else { return }
-        motion.setSpeed(sleeping ? 0 : speed)
+        motion.setSpeed(DockOrbitSettings.orbitFeatureEnabled && !sleeping ? speed : 0)
         if panel?.isVisible == true { updateDisplayLink() }
     }
 
@@ -201,7 +202,10 @@ final class DockOrbitController: NSObject {
 
     private func updateDisplayLink() {
         guard panel?.isVisible == true, !reduceMotion(), !sleeping, !stopped,
-              motion.needsTicks || layoutIsMoving else { stopDisplayLink(); return }
+              (DockOrbitSettings.orbitFeatureEnabled && motion.needsTicks) || layoutIsMoving else {
+            stopDisplayLink()
+            return
+        }
         guard displayLink == nil, let catView, let target else { return }
         let link = catView.displayLink(target: self, selector: #selector(tick(_:)))
         let fps = Float(min(120, max(30, target.framesPerSecond)))
@@ -224,7 +228,8 @@ final class DockOrbitController: NSObject {
                                       width: current.width + (goal.width - current.width) * amount,
                                       height: current.height + (goal.height - current.height) * amount)
         } else { currentDockFrame = target.dockFrame }
-        if let frame = currentDockFrame, let path = DockOrbitPath(dockFrame: frame, screenFrame: target.screenFrame) {
+        if DockOrbitSettings.orbitFeatureEnabled, let frame = currentDockFrame,
+           let path = DockOrbitPath(dockFrame: frame, screenFrame: target.screenFrame) {
             motion.advance(by: elapsed, pathLength: path.length)
         }
         present()
@@ -234,9 +239,11 @@ final class DockOrbitController: NSObject {
     private func present() {
         guard let target, let frame = currentDockFrame,
               let path = DockOrbitPath(dockFrame: frame, screenFrame: target.screenFrame) else { return }
+        let canvas = DockOrbitSettings.orbitFeatureEnabled
+            ? path.canvasFrame : path.idleFrame.intersection(target.screenFrame).integral
         if panel == nil {
-            let view = DockCatView(frame: CGRect(origin: .zero, size: path.canvasFrame.size))
-            let panel = DockCatPanel(contentRect: path.canvasFrame,
+            let view = DockCatView(frame: CGRect(origin: .zero, size: canvas.size))
+            let panel = DockCatPanel(contentRect: canvas,
                                      styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.title = windowTitle
             panel.isReleasedWhenClosed = false
@@ -251,18 +258,17 @@ final class DockOrbitController: NSObject {
             self.panel = panel
             catView = view
         }
-        if panel?.frame != path.canvasFrame { panel?.setFrame(path.canvasFrame, display: true) }
+        if panel?.frame != canvas { panel?.setFrame(canvas, display: true) }
         let reduced = reduceMotion()
-        let resting = reduced || motion.isResting
+        let resting = !DockOrbitSettings.orbitFeatureEnabled || reduced || motion.isResting
         if resting { motion.park(at: path.idlePhase) }
         let key = reduced ? "reduced-idle" : motion.director.cat.frameKey
         let image: NSImage?
-        if frameKey != key {
-            image = reduced ? SpriteLibrary.shared.catFrames(for: .idle).first
-                : SpriteLibrary.shared.image(for: .cat, director: motion.director)
+        if !resting && frameKey != key {
+            image = SpriteLibrary.shared.image(for: .cat, director: motion.director)
             frameKey = key
         } else { image = nil }
-        catView?.present(pose: path.pose(at: motion.phase), path: path, trail: motion.trail,
+        catView?.present(pose: path.pose(at: motion.phase), path: path, canvas: canvas, trail: motion.trail,
                          color: settings.trailColor, image: image, scale: target.scale, resting: resting)
         if panel?.isVisible != true { panel?.orderFrontRegardless() }
         catView?.followMouse(resting && !reduced)

@@ -8,8 +8,9 @@ struct CatGaze {
     static func target(for mouse: CGPoint, in rect: CGRect) -> CGVector {
         guard rect.width > 0, rect.height > 0,
               mouse.x.isFinite, mouse.y.isFinite else { return .zero }
-        // Midpoint of the eyes in the supplied portrait, rather than the cat's belly.
-        let origin = CGPoint(x: rect.minX + rect.width * 0.57, y: rect.minY + rect.height * 0.63)
+        // Midpoint of the eye apertures in the 1024px resting-cat artwork.
+        let origin = CGPoint(x: rect.minX + rect.width * 540.5 / 1024,
+                             y: rect.minY + rect.height * 341.75 / 1024)
         let dx = (mouse.x - origin.x) / (rect.width * 0.45)
         let dy = (mouse.y - origin.y) / (rect.height * 0.45)
         let distance = hypot(dx, dy)

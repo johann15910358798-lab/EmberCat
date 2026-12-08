@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 原创黑猫 | [Artwork/Prompts/cat-master-v3.txt](../Artwork/Prompts/cat-master-v3.txt)、[Artwork](../Artwork/) | `Sources/EmberCat/Resources/MenuBarPets/` |
 | 玛奇玛 | [Artwork/Makima](../Artwork/Makima/)、[原画摘要](../Artwork/Makima/original-frame-sha256.json) | `MenuBarPets/` 与 `PetPreview/` |
-| Dock 待机黑猫 | [原始透明图](../Artwork/DockIdleCat/black-cat-original.png)、[来源记录](../Artwork/DockIdleCat/provenance.json) | `Sources/EmberCat/Resources/DockIdleCat/` |
+| Dock 黑猫 | [原始角色](../Artwork/DockIdleCat/black-cat-original.png)、[趴卧原画](../Artwork/DockIdleCat/black-cat-resting-sunburst.png)、[来源记录](../Artwork/DockIdleCat/provenance.json) | `Sources/EmberCat/Resources/DockIdleCat/` |
 | 三档仓鼠 | [slow.gif](../Artwork/NotchLightning/Hamsters/slow.gif)、[fast.gif](../Artwork/NotchLightning/Hamsters/fast.gif)、[turbo.gif](../Artwork/NotchLightning/Hamsters/turbo.gif) | `Sources/EmberCat/Resources/NotchLightning/` |
 | 能量条材质 | [概念参考图](../Artwork/NotchLightning/direction-reference-v3.png) | 同上，能量与漏电图集 |
 | 来源图标 | [来源与摘要](../Sources/EmberCat/Resources/SourceIcons/provenance.json) | `Sources/EmberCat/Resources/SourceIcons/` |
@@ -28,7 +28,7 @@ python3 scripts/prepare-pets.py --cat-only
 python3 scripts/prepare-dock-idle.py
 ```
 
-`--cat-only` 保留玛奇玛资源。Dock 坐姿从透明原图提取眼珠、高光与眼眶遮罩，用于原生视线跟随。
+`--cat-only` 保留玛奇玛资源。Dock 趴卧姿态通过既有 Aimindsky 生图 API，参考用户原图重新绘制；保留完整原画与提示词。离线脚本提取眼珠、高光与眼眶遮罩，使中性视线朝前，并将下巴和前爪对齐 Dock 上沿。运行时仅移动瞳孔。
 
 ### 玛奇玛连续动作
 

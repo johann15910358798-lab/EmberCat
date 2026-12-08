@@ -1,30 +1,36 @@
 {
-  "source": "Artwork/DockIdleCat/black-cat-original.png",
-  "sourceKind": "User-supplied transparent PNG, received 2026-11-03",
-  "sourceSha256": "6bfdf6e35ead0838509e9381a5964fc8f0a7df8d133797eada314fe8f32d04a9",
+  "source": "Artwork/DockIdleCat/black-cat-resting-sunburst.png",
+  "sourceKind": "Resting pose redrawn from the user-supplied cat with the previously used image API",
+  "sourceSha256": "22232dcdfe123db897f788d011e11f5877969e76441a91bf6de3df4db8cc6c0a",
+  "reference": "Artwork/DockIdleCat/black-cat-original.png",
+  "referenceSha256": "6bfdf6e35ead0838509e9381a5964fc8f0a7df8d133797eada314fe8f32d04a9",
+  "provider": "https://api.aimindsky.com/v1",
+  "model": "gpt-image-2.5-sunburst",
+  "generatedOn": "2026-12-08",
+  "prompt": "Artwork/DockIdleCat/black-cat-resting.prompt.txt",
   "cropBounds": [
-    105,
-    95,
-    1151,
-    1125
+    121,
+    191,
+    1426,
+    903
   ],
   "solidAlphaBounds": [
-    127,
-    129,
-    896,
+    75,
+    413,
+    948,
     887
   ],
   "generator": "scripts/prepare-dock-idle.py",
   "uses": [
-    "transparent cat at the center of the Dock while idle",
+    "resting cat at the center of the Dock at every output speed",
     "mouse-following pupils"
   ],
-  "eyeLayers": "Original pupils and highlights lifted from the PNG; amber repaired underneath",
+  "eyeLayers": "Pupils and highlights lifted and centered in their fixed apertures; amber repaired underneath",
   "outputs": {
-    "Sources/EmberCat/Resources/DockIdleCat/CatIdle.png": "25e3e679634e54f6d24a1babb1fa8413643229a3fdfe850cf4936c9c74ae8a09",
-    "Sources/EmberCat/Resources/DockIdleCat/CatIdleBase.png": "bb9a277ab54f2d70724ec4b2fb147376ed8ff31596d735f9565ed080adeea056",
-    "Sources/EmberCat/Resources/DockIdleCat/CatPupilLeft.png": "18a5e526d7c47a6d948f12975413faa61c3c8bb3a228092892e7f7563aa9974d",
-    "Sources/EmberCat/Resources/DockIdleCat/CatPupilRight.png": "412844241fa9c8bd3b3d94d0303f72b6ead62a9176cd75e7a5feb6255e6c6665",
-    "Sources/EmberCat/Resources/DockIdleCat/CatEyesMask.png": "563daf06ef534ef35741170828b8f25a63feefeb22363ebb057283230e4a161d"
+    "Sources/EmberCat/Resources/DockIdleCat/CatIdle.png": "bff86648460a181363b51f0f7240955aeaffd3785b357546943602186a7841a6",
+    "Sources/EmberCat/Resources/DockIdleCat/CatIdleBase.png": "5d328e76578330dcb01b3237f192c43b359656ece2b0190f6785e401021d90f7",
+    "Sources/EmberCat/Resources/DockIdleCat/CatPupilLeft.png": "5038d4555d5c23235974be1d036133bda42768ae2cd0817358f8f787814a2359",
+    "Sources/EmberCat/Resources/DockIdleCat/CatPupilRight.png": "c29fb50563905e319fba332b3c8de1a7bc9955dfb91e304e58e0c5a8552c73c1",
+    "Sources/EmberCat/Resources/DockIdleCat/CatEyesMask.png": "2e031affd3e406599b5545a692d9fb586cb5f9360fc9c892e275389634f4f7f8"
   }
 }
